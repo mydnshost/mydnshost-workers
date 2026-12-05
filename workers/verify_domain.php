@@ -15,6 +15,7 @@
 				$domain = Domain::loadFromDomain(DB::get(), $payload['domain']);
 				if ($domain !== FALSE) {
 					echo 'Checking verification for: ', $domain->getDomain(), ' - Currently: ', $domain->getVerificationState(), ' as of ', date('r', $domain->getVerificationStateTime()), "\n";
+					$oldStates = [$domain->getVerificationState(), $domain->getDnssecState()];
 
 					$nsrecords = dns_get_record($domain->getDomainRaw(), DNS_NS);
 
@@ -63,7 +64,6 @@
 					$domain->setVerificationStateTime(time());
 
 					// DNSSEC verification
-					$oldDnssecState = $domain->getDnssecState();
 					$this->verifyDNSSEC($domain, $newState);
 
 					// Delegation from any parent domain we also host.
@@ -71,9 +71,13 @@
 
 					$domain->save();
 
-					// Whether our children need DS records depends on if we are signed.
-					if ($domain->getDnssecState() != $oldDnssecState) {
-						$this->updateChildDelegations($domain);
+					// Child domains are checked via us, so recheck them too if
+					// anything changed. (Which will in turn check theirs.)
+					if ([$domain->getVerificationState(), $domain->getDnssecState()] != $oldStates) {
+						foreach ($domain->findChildren() as $child) {
+							echo 'Scheduling verification for child domain: ', $child->getDomain(), "\n";
+							EventQueue::get()->publish('domain.verify', [$child->getID()]);
+						}
 					}
 					echo 'New verification state for: ', $domain->getDomain(), ' - ', $domain->getVerificationState(), ' as of ', date('r', $domain->getVerificationStateTime()), "\n";
 					echo 'DNSSEC state: ', $domain->getDnssecState(), "\n";
@@ -100,18 +104,6 @@
 
 			echo 'Parent domain: ', $info['parent'], ' - NS: ', $info['ns'], ', DS: ', $info['ds'], ', Glue: ', $info['glue'], "\n";
 			$domain->setDelegationState($info['state']);
-		}
-
-		private function updateChildDelegations($domain) {
-			foreach ($domain->findChildren() as $child) {
-				$info = $child->getDelegationInfo($domain);
-				$state = ($info === null) ? 'none' : $info['state'];
-
-				echo 'Child domain: ', $child->getDomain(), ' - Delegation state: ', $state, "\n";
-				if ($child->getDelegationState() != $state) {
-					$child->setDelegationState($state)->save();
-				}
-			}
 		}
 
 		private function verifyDNSSEC($domain, $nsState) {
