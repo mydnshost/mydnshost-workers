@@ -50,6 +50,11 @@
 
 					echo 'Updated ', $updated, ' of ', count($keys), ' key(s) for ', $domain->getDomainRaw(), "\n";
 
+					// Zones that delegate to us include our DS records.
+					if ($updated > 0) {
+						EventQueue::get()->publish('domain.dependants.update', [$domain->getID(), 0]);
+					}
+
 					$job->setResult('OK');
 				} else {
 					$job->setError('Unknown domain: ' . $payload['domain']);

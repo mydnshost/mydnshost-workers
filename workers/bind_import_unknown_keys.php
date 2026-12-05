@@ -10,6 +10,7 @@
 		public function run($job) {
 			// Get generated key data
 			$keys = glob($this->bindConfig['keydir'] . '/*.private');
+			$changedDomains = [];
 
 			foreach ($keys as $key) {
 				$keyBits = pathinfo($key);
@@ -38,6 +39,7 @@
 							$zonekey->setDomainID($domain->getID());
 							$zonekey->validate();
 							$zonekey->save();
+							$changedDomains[$domain->getID()] = true;
 
 							// Check if domain has NSEC3PARAMS, if not, create some.
 							$nsec3 = $domain->getNSEC3Params();
@@ -51,6 +53,11 @@
 						}
 					}
 				}
+			}
+
+			// Zones that delegate to these include their DS records.
+			foreach (array_keys($changedDomains) as $domainID) {
+				EventQueue::get()->publish('domain.dependants.update', [$domainID, 0]);
 			}
 
 			$job->setResult('OK');

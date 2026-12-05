@@ -27,7 +27,16 @@
 			@mkdir($this->bindConfig['keydir'], 0777, true);
 		}
 
-		public function writeZoneFile($domain, $isDependant = false, $actor = null) {
+		/**
+		 * Write out the zone file for a domain.
+		 *
+		 * @param $domain Domain to write.
+		 * @param $isDependant Is this because a domain we have RRCLONEs of changed?
+		 * @param $actor Actor to use for events caused by this.
+		 * @param $depth How many zones away from the original change we are.
+		 * @return false if nothing needed to be written.
+		 */
+		public function writeZoneFile($domain, $isDependant = false, $actor = null, $depth = 1) {
 			echo 'Writing zone file for: ', $domain->getDomainRaw(), "\n";
 
 			$filename = $this->bindConfig['zonedir'] . '/' . strtolower($domain->getDomainRaw()) . '.db';
@@ -54,6 +63,10 @@
 				$oldActor = EventQueue::get()->getActor();
 				EventQueue::get()->setActor($actor ?? ['type' => 'system', 'email' => 'system (RRCLONE update)']);
 				EventQueue::get()->publish('record.update', [$domain->getID(), $domain->getSOARecord()->getID(), $oldSoa, json_encode($domain->getSOARecord())]);
+
+				// Anything cloning our apex may also see our RRCLONEs, so
+				// let them know.
+				EventQueue::get()->publish('domain.dependants.update', [$domain->getID(), $depth]);
 				EventQueue::get()->setActor($oldActor);
 				$recordsInfo['soa']['Serial'] = $newSerial;
 			}

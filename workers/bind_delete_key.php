@@ -33,6 +33,9 @@
 
 						echo 'Scheduling zone refresh.', "\n";
 						$this->getTaskServer()->runBackgroundJob(new JobInfo('', 'bind_zone_changed', ['domain' => $domain->getDomainRaw(), 'change' => 'change'], 'Zone refresh after key deletion'));
+
+						// Zones that delegate to us include our DS records.
+						EventQueue::get()->publish('domain.dependants.update', [$domain->getID(), 0]);
 					} else {
 						echo 'Key not found in database: key_id=', $keyID, ' for ', $domain->getDomainRaw(), "\n";
 					}

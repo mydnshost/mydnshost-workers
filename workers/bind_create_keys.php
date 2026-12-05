@@ -61,6 +61,9 @@
 					if ($generated) {
 						echo 'Keys generated, scheduling zone readd to apply dnssec-policy.', "\n";
 						$this->getTaskServer()->runBackgroundJob(new JobInfo('', 'bind_zone_changed', ['domain' => $domain->getDomainRaw(), 'change' => 'readd'], 'Applying dnssec-policy after key generation', $this->getCurrentJobId()));
+
+						// Zones that delegate to us include our DS records.
+						EventQueue::get()->publish('domain.dependants.update', [$domain->getID(), 0]);
 					} else {
 						echo 'No keys generated.', "\n";
 					}

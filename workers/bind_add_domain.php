@@ -16,7 +16,7 @@
 
 				if ($domain !== FALSE) {
 					$isDependant = !empty($payload['__dependant']);
-					$result = $this->writeZoneFile($domain, $isDependant, $payload['__actor'] ?? null);
+					$result = $this->writeZoneFile($domain, $isDependant, $payload['__actor'] ?? null, $payload['__depth'] ?? 1);
 					if ($result === false) {
 						$job->setResult('SKIPPED');
 					} else {
