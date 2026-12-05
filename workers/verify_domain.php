@@ -63,17 +63,54 @@
 					$domain->setVerificationStateTime(time());
 
 					// DNSSEC verification
+					$oldDnssecState = $domain->getDnssecState();
 					$this->verifyDNSSEC($domain, $newState);
 
+					// Delegation from any parent domain we also host.
+					$this->verifyDelegation($domain);
+
 					$domain->save();
+
+					// Whether our children need DS records depends on if we are signed.
+					if ($domain->getDnssecState() != $oldDnssecState) {
+						$this->updateChildDelegations($domain);
+					}
 					echo 'New verification state for: ', $domain->getDomain(), ' - ', $domain->getVerificationState(), ' as of ', date('r', $domain->getVerificationStateTime()), "\n";
 					echo 'DNSSEC state: ', $domain->getDnssecState(), "\n";
+					echo 'Delegation state: ', $domain->getDelegationState(), "\n";
 				} else {
 					$job->setError('Unknown domain: ' . $payload['domain']);
 				}
 				$job->setResult('OK');
 			} else {
 				$job->setError('Missing fields in payload.');
+			}
+		}
+
+		private function verifyDelegation($domain) {
+			// This is checked against what we will publish rather than what
+			// is visible in DNS, as we answer for both zones so lookups will
+			// mostly work even if the parent doesn't delegate to us.
+			$info = $domain->getDelegationInfo();
+			if ($info === null) {
+				echo 'No hosted parent domain.', "\n";
+				$domain->setDelegationState('none');
+				return;
+			}
+
+			echo 'Parent domain: ', $info['parent'], ' - NS: ', $info['ns'], ', DS: ', $info['ds'], ', Glue: ', $info['glue'], "\n";
+			$domain->setDelegationState($info['state']);
+		}
+
+		private function updateChildDelegations($domain) {
+			foreach ($domain->findChildren() as $child) {
+				$info = $child->getDelegationInfo($domain);
+				$state = ($info === null) ? 'none' : $info['state'];
+
+				echo 'Child domain: ', $child->getDomain(), ' - Delegation state: ', $state, "\n";
+				if ($child->getDelegationState() != $state) {
+					$child->setDelegationState($state)->save();
+				}
 			}
 		}
 
