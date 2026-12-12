@@ -16,9 +16,6 @@
 			$defaults['catalogZoneFile'] = '/etc/bind/zones/catalog.db';
 			$defaults['catalogZoneName'] = 'catalog.invalid';
 			$defaults['slaveServers'] = [];
-			// Must match max-zone-ttl in the bind dnssec-policy, as bind refuses
-			// to load a signed zone with any TTL above it.
-			$defaults['maxZoneTTL'] = 345600;
 
 			foreach ($defaults as $setting => $value) {
 				if (!isset($this->bindConfig[$setting])) {
@@ -75,7 +72,7 @@
 			}
 
 			// Clamp TTLs so that bind will actually load the zone.
-			$maxTTL = intval($this->bindConfig['maxZoneTTL']);
+			$maxTTL = getSystemMaxZoneTTL();
 			if ($maxTTL > 0) {
 				foreach ($recordsInfo['records'] as $type => $names) {
 					foreach ($names as $rname => $records) {
