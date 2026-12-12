@@ -16,6 +16,9 @@
 			$defaults['catalogZoneFile'] = '/etc/bind/zones/catalog.db';
 			$defaults['catalogZoneName'] = 'catalog.invalid';
 			$defaults['slaveServers'] = [];
+			// Must match max-zone-ttl in the bind dnssec-policy, as bind refuses
+			// to load a signed zone with any TTL above it.
+			$defaults['maxZoneTTL'] = 345600;
 
 			foreach ($defaults as $setting => $value) {
 				if (!isset($this->bindConfig[$setting])) {
@@ -69,6 +72,20 @@
 				EventQueue::get()->publish('domain.dependants.update', [$domain->getID(), $depth]);
 				EventQueue::get()->setActor($oldActor);
 				$recordsInfo['soa']['Serial'] = $newSerial;
+			}
+
+			// Clamp TTLs so that bind will actually load the zone.
+			$maxTTL = intval($this->bindConfig['maxZoneTTL']);
+			if ($maxTTL > 0) {
+				foreach ($recordsInfo['records'] as $type => $names) {
+					foreach ($names as $rname => $records) {
+						foreach ($records as $i => $record) {
+							if (is_numeric($record['TTL']) && $record['TTL'] > $maxTTL) {
+								$recordsInfo['records'][$type][$rname][$i]['TTL'] = $maxTTL;
+							}
+						}
+					}
+				}
 			}
 
 			$hasNS = !$domain->isDisabled() && isset($recordsInfo['records']['NS']);
