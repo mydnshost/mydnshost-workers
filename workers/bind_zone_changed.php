@@ -74,6 +74,14 @@
 					echo '==================== [', $returnCode, ']', "\n";
 				}
 
+				// rndc reload only queues the load, and if it fails bind
+				// carries on serving the old copy, so check what actually got
+				// loaded.
+				$loadError = false;
+				if (in_array($payload['change'], ['add', 'readd', 'change']) && file_exists($filename)) {
+					$loadError = $this->checkZoneLoaded($domain, $filename);
+				}
+
 				// Update the catalog zone unless noCatalog is passed.
 				// (This will be passed when we are being called because of the catalog zone being updated.)
 				if (!isset($payload['noCatalog'])) {
@@ -81,9 +89,43 @@
 					$this->getTaskServer()->runBackgroundJob($newjob);
 				}
 
-				$job->setResult('OK');
+				if ($loadError !== false) {
+					$job->setError($loadError);
+				} else {
+					$job->setResult('OK');
+				}
 			} else {
 				$job->setError('Missing fields in payload.');
 			}
+		}
+
+		/**
+		 * Wait for bind to load the serial from the given zone file (or newer).
+		 *
+		 * @param $domain Domain (or domain name) to check.
+		 * @param $filename Zone file that bind should have loaded.
+		 * @return false if loaded, else an error message.
+		 */
+		private function checkZoneLoaded($domain, $filename) {
+			if (!preg_match('#\sSOA\s+\S+\s+\S+\s+\(\s*([0-9]+)#', file_get_contents($filename), $m)) {
+				return false;
+			}
+			$expected = $m[1];
+
+			$command = $this->buildCommand('/usr/bin/sudo -n /usr/sbin/rndc zonestatus %1$s 2>&1', $domain, $filename);
+			$loaded = 'none';
+			for ($i = 0; $i < 20; $i++) {
+				$output = [];
+				exec($command, $output);
+				if (preg_match('#^serial: ([0-9]+)$#m', implode("\n", $output), $m)) {
+					$loaded = $m[1];
+					if ($loaded >= $expected) { return false; }
+				}
+				sleep(1);
+			}
+
+			$error = 'Zone failed to load serial ' . $expected . ' (bind has: ' . $loaded . '), check the bind log.';
+			echo $error, "\n";
+			return $error;
 		}
 	}
