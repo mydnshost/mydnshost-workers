@@ -31,7 +31,8 @@
 				unset($keyInfo['internaldata']);
 
 				if ($key->delete()) {
-					// Unlike internal keys, people were told about these.
+					// Unlike internal keys, there was a 2fa.created event
+					// for these, so there needs to be one to say it has gone.
 					EventQueue::get()->publish('2fa.deleted', [$key->getUserID(), $keyID, json_encode($keyInfo)]);
 					$removed++;
 				}
