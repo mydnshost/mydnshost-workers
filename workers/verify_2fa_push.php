@@ -15,7 +15,11 @@
 				$key = TwoFactorKey::loadFromUserKey(DB::get(), $payload['userid'], $payload['keyid']);
 
 				if ($key != FALSE && $key->isPush()) {
-					if ($key->pushVerify($payload['message'])) {
+					$user = User::load(DB::get(), $payload['userid']);
+
+					if ($user === FALSE || $user->isLinked()) {
+						$job->setError('User can not use 2FA keys.');
+					} else if ($key->pushVerify($payload['message'])) {
 						$key->setActive(true);
 						if (!$key->isOneTime()) { $key->setLastUsed(time()); }
 						$key->save();
