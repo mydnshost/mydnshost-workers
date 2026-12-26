@@ -60,6 +60,14 @@
 					$commands[] = '/usr/sbin/rndc reload %1$s';
 				}
 
+				// Get the serial we expect bind to load before asking it to do
+				// so. The file can be rewritten by another change at any time,
+				// and that newer serial only gets loaded by a later job.
+				$expectedSerial = false;
+				if (in_array($payload['change'], ['add', 'readd', 'change']) && file_exists($filename)) {
+					$expectedSerial = $this->getFileSerial($filename);
+				}
+
 				// Run the appropriate commands.
 				foreach ($commands as $cmd) {
 					$command = $this->buildCommand('/usr/bin/sudo -n ' . $cmd . ' 2>&1', $domain, $filename);
@@ -78,8 +86,8 @@
 				// carries on serving the old copy, so check what actually got
 				// loaded.
 				$loadError = false;
-				if (in_array($payload['change'], ['add', 'readd', 'change']) && file_exists($filename)) {
-					$loadError = $this->checkZoneLoaded($domain, $filename);
+				if ($expectedSerial !== false) {
+					$loadError = $this->checkZoneLoaded($domain, $filename, $expectedSerial);
 				}
 
 				// Update the catalog zone unless noCatalog is passed.
@@ -100,18 +108,28 @@
 		}
 
 		/**
-		 * Wait for bind to load the serial from the given zone file (or newer).
+		 * Get the SOA serial from a zone file.
 		 *
-		 * @param $domain Domain (or domain name) to check.
-		 * @param $filename Zone file that bind should have loaded.
-		 * @return false if loaded, else an error message.
+		 * @param $filename Zone file to read.
+		 * @return Serial, or false if there isn't one.
 		 */
-		private function checkZoneLoaded($domain, $filename) {
+		private function getFileSerial($filename) {
 			if (!preg_match('#\sSOA\s+\S+\s+\S+\s+\(\s*([0-9]+)#', file_get_contents($filename), $m)) {
 				return false;
 			}
-			$expected = $m[1];
 
+			return $m[1];
+		}
+
+		/**
+		 * Wait for bind to load the given serial (or newer).
+		 *
+		 * @param $domain Domain (or domain name) to check.
+		 * @param $filename Zone file that bind should have loaded.
+		 * @param $expected Serial that bind should have loaded.
+		 * @return false if loaded, else an error message.
+		 */
+		private function checkZoneLoaded($domain, $filename, $expected) {
 			$command = $this->buildCommand('/usr/bin/sudo -n /usr/sbin/rndc zonestatus %1$s 2>&1', $domain, $filename);
 			$loaded = 'none';
 			for ($i = 0; $i < 20; $i++) {
@@ -124,7 +142,8 @@
 				sleep(1);
 			}
 
-			$error = 'Zone failed to load serial ' . $expected . ' (bind has: ' . $loaded . '), check the bind log.';
+			$domainName = ($domain instanceof Domain) ? $domain->getDomainRaw() : $domain;
+			$error = 'Zone ' . $domainName . ' failed to load serial ' . $expected . ' (bind has: ' . $loaded . '), check the bind log.';
 			echo $error, "\n";
 			return $error;
 		}
