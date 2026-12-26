@@ -147,7 +147,7 @@
 
 			// Store the process.
 			$pid = $process->getPid();
-			$this->jobs[$function]['workers'][$pid] = ['jobcount' => 0, 'process' => $process, 'buffers' => ['stdout' => '', 'stderr' => ''], 'currentJob' => null];
+			$this->jobs[$function]['workers'][$pid] = ['jobcount' => 0, 'process' => $process, 'buffers' => ['stdout' => '', 'stderr' => ''], 'currentJob' => null, 'currentDomain' => null];
 
 			// Register handlers for output from the worker.
 			// STDOUT data from the worker.
@@ -242,8 +242,14 @@
 			if ($cmd == 'JOB') {
 				$this->jobs[$function]['workers'][$pid]['jobcount']++;
 				$this->jobs[$function]['workers'][$pid]['currentJob'] = $args;
+				$this->jobs[$function]['workers'][$pid]['currentDomain'] = null;
+			} else if ($cmd == 'PAYLOAD') {
+				$payload = json_decode($args, true);
+				if (is_array($payload) && isset($payload['domain']) && is_string($payload['domain'])) {
+					$this->jobs[$function]['workers'][$pid]['currentDomain'] = $payload['domain'];
+				}
 			} else if ($cmd == 'EXCEPTION' || $cmd == 'ERR') {
-				EventQueue::get()->publish('worker.error', [$function, $args]);
+				EventQueue::get()->publish('worker.error', [$function, $args, $this->jobs[$function]['workers'][$pid]['currentJob'], $this->jobs[$function]['workers'][$pid]['currentDomain']]);
 				$jobFinished = true;
 			} else if ($cmd == 'RESULT' || $cmd == 'SKIP') {
 				$jobFinished = true;
@@ -257,6 +263,7 @@
 				EventQueue::get()->publish('job.log', [$this->jobs[$function]['workers'][$pid]['currentJob'], $data]);
 				if ($jobFinished) {
 					$this->jobs[$function]['workers'][$pid]['currentJob'] = null;
+					$this->jobs[$function]['workers'][$pid]['currentDomain'] = null;
 				}
 			}
 		}
